@@ -71,6 +71,9 @@ const hum = (attack: number, decay: number, gain: number): Voice => ({
   ring: 1,
 });
 
+// (The `@__PURE__` marks below are for bundlers: they let an app that imports
+// only the cuelume kit drop this one, and the other way round.)
+
 /** The eleven sounds. Plain specs, like every other sonics sound. */
 export const tactile = {
   // --- notification ---------------------------------------------------------
@@ -154,11 +157,11 @@ export const tactile = {
   /** One second of low, soft hum that holds, then lets go. */
   buzz: /* @__PURE__ */ voiced("buzz", 0.5, patterns.buzz, [
     [
-      hum(0.02, 0.9, 0.126),
-      hum(0.2, 1, 0.053),
-      hum(0.4, 1.05, 0.038),
-      hum(0.6, 1.1, 0.03),
-      hum(0.8, 1.3, 0.127),
+      /* @__PURE__ */ hum(0.02, 0.9, 0.126),
+      /* @__PURE__ */ hum(0.2, 1, 0.053),
+      /* @__PURE__ */ hum(0.4, 1.05, 0.038),
+      /* @__PURE__ */ hum(0.6, 1.1, 0.03),
+      /* @__PURE__ */ hum(0.8, 1.3, 0.127),
     ],
   ]),
 } satisfies Record<keyof typeof patterns, Sound>;

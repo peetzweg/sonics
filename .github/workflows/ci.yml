@@ -33,6 +33,9 @@ jobs:
       - name: validate package (publint + are-the-types-wrong)
         run: pnpm --filter=sonics lint:pkg
 
+      - name: bundle size + tree-shaking budgets
+        run: pnpm --filter=sonics size --check
+
       - name: build site + example apps
         run: |
           pnpm --filter=site build

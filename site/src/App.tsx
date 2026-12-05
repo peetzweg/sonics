@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import sonics, { play, presets, encode, decode, armAutoUnlock, type Sound } from "sonics";
-import { cuelume } from "sonics/presets";
+import { cuelume, tactile, type TactileName } from "sonics/presets";
+import { feel } from "sonics/haptics";
 import { Knob } from "./components/Knob.js";
 import { Fader } from "./components/Fader.js";
 import { Scope } from "./components/Scope.js";
+import { Pairs } from "./components/Pairs.js";
 import { PRIMARY, SECONDARY, valueOf, fmt, newTick, shuffleSpec, type Param } from "./params.js";
 
 const PRESET_NAMES = Object.keys(presets) as Array<keyof typeof presets>;
 // The cuelume palette (MIT © Daniel Belyi) — loaded as ordinary specs, so
 // every one of them is editable here like anything else.
-const KIT: Record<string, Sound> = { ...presets, ...cuelume };
-const CUELUME_NAMES = Object.keys(cuelume);
+const CUELUME_NAMES = Object.keys(cuelume) as Array<keyof typeof cuelume>;
 const MAX_HISTORY = 60;
 
 const reveal = { hidden: { opacity: 0, y: 16 }, show: { opacity: 1, y: 0 } };
@@ -42,7 +43,8 @@ export function App() {
   const [mode, setMode] = useState<"wave" | "spec">("wave");
   const [altHeld, setAltHeld] = useState(false);
   const [altLatch, setAltLatch] = useState(false);
-  const [preset, setPreset] = useState<string | null>("click");
+  // which sound is loaded, as "kit:name" — three kits share the names success and error
+  const [preset, setPreset] = useState<string | null>("core:click");
   const [pulse, setPulse] = useState(0);
   const [toast, setToast] = useState<{ id: number; msg: string } | null>(null);
   const [hist, setHist] = useState<History>(() => ({
@@ -119,16 +121,22 @@ export function App() {
   }, [record]);
 
   const loadPreset = useCallback(
-    (name: string) => {
-      const s = structuredClone(KIT[name]);
+    (id: string, source: Sound, withHaptic = false) => {
+      const s = structuredClone(source);
       setSpec(s);
       setActive(0);
-      setPreset(name);
-      record(s, `preset: ${name}`);
-      play(s);
+      setPreset(id);
+      record(s, `preset: ${id.split(":")[1]}`);
+      // the tactile kit is heard and felt: its sounds carry their haptic pattern
+      if (withHaptic) feel(s);
+      else play(s);
       setPulse((p) => p + 1);
     },
     [record]
+  );
+  const loadPair = useCallback(
+    (name: TactileName) => loadPreset(`tactile:${name}`, tactile[name], true),
+    [loadPreset]
   );
 
   const setParam = useCallback((key: Param["key"], value: number) => {
@@ -274,7 +282,8 @@ export function App() {
         </h1>
         <p className="lead">
           tasteful microinteraction sounds, synthesised live in the browser — no audio files, no
-          dependencies. design one below, export the spec, drop it in.
+          dependencies — and the haptic that goes with each. design one below, export the spec, drop
+          it in.
         </p>
         <p className="kbd">
           <kbd>space</kbd> play · <kbd>s</kbd> shuffle · <kbd>⌘Z</kbd> undo · hold <kbd>alt</kbd> to
@@ -293,7 +302,7 @@ export function App() {
         </div>
         <div>
           <span className="k">size</span>
-          <span className="v">~2.7&nbsp;kb gz</span>
+          <span className="v">3.0&nbsp;kb gz</span>
         </div>
         <div>
           <span className="k">install</span>
@@ -365,8 +374,8 @@ export function App() {
           {PRESET_NAMES.map((name) => (
             <button
               key={name}
-              className={preset === name ? "on" : ""}
-              onClick={() => loadPreset(name)}
+              className={preset === `core:${name}` ? "on" : ""}
+              onClick={() => loadPreset(`core:${name}`, presets[name])}
             >
               {name}
             </button>
@@ -386,8 +395,8 @@ export function App() {
           {CUELUME_NAMES.map((name) => (
             <button
               key={name}
-              className={preset === name ? "on" : ""}
-              onClick={() => loadPreset(name)}
+              className={preset === `cuelume:${name}` ? "on" : ""}
+              onClick={() => loadPreset(`cuelume:${name}`, cuelume[name])}
             >
               {name}
             </button>
@@ -492,9 +501,28 @@ export function App() {
       </motion.section>
       <hr className="rule" />
 
-      <motion.section className="usage" {...sectionMotion}>
+      <motion.section className="pairing" {...sectionMotion}>
         <div className="shead">
           <span className="idx">04</span>
+          <h2>pairs with web-haptics</h2>
+          <span className="note">tap to hear &amp; feel</span>
+        </div>
+        <p className="pairs-note">
+          eleven sounds, one for each preset of{" "}
+          <a href="https://github.com/lochie/web-haptics" target="_blank" rel="noreferrer">
+            web-haptics
+          </a>{" "}
+          — same names, and every tick starts on the millisecond its haptic pulse does. each button
+          plays the sound and fires the haptic in one call. haptics need a phone: chrome on android,
+          or safari on ios 18+ (ring switch on or off — only the sound obeys it).
+        </p>
+        <Pairs active={preset} onPick={loadPair} />
+      </motion.section>
+      <hr className="rule" />
+
+      <motion.section className="usage" {...sectionMotion}>
+        <div className="shead">
+          <span className="idx">05</span>
           <h2>drop it in</h2>
         </div>
         <div className="cols">
@@ -516,12 +544,29 @@ function Save() {
 }`}</pre>
           </div>
         </div>
+        <div className="cols second">
+          <div>
+            <div className="explabel">sound + haptic, one call</div>
+            <pre>{`import { feel } from "sonics/haptics";
+
+save.addEventListener("click", () => feel("success"));`}</pre>
+          </div>
+          <div>
+            <div className="explabel">next to web-haptics</div>
+            <pre>{`import { play, register } from "sonics";
+import { tactile } from "sonics/presets";
+
+register(tactile);
+haptics.trigger("nudge");
+play("nudge");`}</pre>
+          </div>
+        </div>
       </motion.section>
       <hr className="rule" />
 
       <motion.section className="credits" {...sectionMotion}>
         <div className="shead">
-          <span className="idx">05</span>
+          <span className="idx">06</span>
           <h2>standing on shoulders</h2>
         </div>
         <p>
@@ -531,7 +576,8 @@ function Save() {
           <a href="https://github.com/KilledByAPixel/ZzFX">zzfx</a> (frank force) for the
           sub-1&nbsp;kb synth + designer pattern, and{" "}
           <a href="https://haptics.lochie.me/">web-haptics</a> (lochie axon) for the design→export
-          loop this mirrors. also <a href="https://www.drpetter.se/project_sfxr.html">sfxr</a>,{" "}
+          loop this mirrors — and for the eleven haptic patterns, and the two tricks that fire them,
+          behind <code>sonics/haptics</code>. also <a href="https://www.drpetter.se/project_sfxr.html">sfxr</a>,{" "}
           <a href="https://github.com/chr15m/jsfxr">jsfxr</a>,{" "}
           <a href="https://jfxr.frozenfractal.com/">jfxr</a>, <a href="https://snd.dev/">snd-lib</a>
           , and <a href="https://github.com/joshwcomeau/use-sound">use-sound</a>. the default{" "}
@@ -542,7 +588,7 @@ function Save() {
 
       <motion.section className="history" {...sectionMotion}>
         <div className="shead">
-          <span className="idx">06</span>
+          <span className="idx">07</span>
           <h2>history</h2>
           <span className="note">every change is saved · ⌘z / ctrl+z</span>
         </div>

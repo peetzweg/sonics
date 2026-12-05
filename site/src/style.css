@@ -894,3 +894,138 @@ footer {
 .shead.sub h2 {
   opacity: 0.75;
 }
+
+/* pairs: the tactile kit, one card per web-haptics preset */
+.pairs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
+  gap: 0;
+  padding: 0 1px 1px 0; /* room for the cards' shared hairlines */
+}
+.pair {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: left;
+  font-family: var(--te-mono);
+  text-transform: lowercase;
+  cursor: pointer;
+  background: var(--white);
+  color: var(--ink);
+  border: 1px solid var(--ink);
+  border-radius: 0;
+  padding: 11px 12px 8px;
+  margin: 0 -1px -1px 0;
+  transition: background 0.12s;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation; /* no double-tap zoom: the haptic should land with the tap */
+}
+.pair:hover {
+  background: var(--paper);
+}
+.pair:active {
+  background: var(--g100);
+}
+.pair.on {
+  outline: 2px solid var(--orange);
+  outline-offset: -2px;
+  position: relative;
+  z-index: 1;
+}
+.pair:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+  position: relative;
+  z-index: 2;
+}
+.pair-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pair-name {
+  font-size: 13px;
+}
+.pair-meta {
+  font-size: 10px;
+  color: var(--g600);
+  white-space: nowrap;
+}
+.timeline {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.tl-axis {
+  stroke: var(--g200);
+  stroke-width: 1;
+}
+.tl-pulse {
+  fill: var(--orange);
+}
+.tl-tick {
+  stroke: var(--ink);
+  stroke-width: 1.25;
+}
+.tl-dot {
+  fill: var(--ink);
+}
+.tl-label {
+  font-family: var(--te-mono);
+  font-size: 7.5px;
+  fill: var(--g600);
+}
+.pairs-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 22px;
+  margin-top: 16px;
+  font-family: var(--te-mono);
+  font-size: 11px;
+  color: var(--g600);
+  text-transform: lowercase;
+}
+.pairs-legend .key {
+  display: inline-block;
+  vertical-align: -1px;
+  margin-right: 6px;
+}
+.pairs-legend .key-pulse {
+  width: 14px;
+  height: 9px;
+  background: var(--orange);
+}
+.pairs-legend .key-tick {
+  width: 0;
+  height: 11px;
+  border-left: 1.5px solid var(--ink);
+}
+.pairs-legend .support {
+  margin-left: auto;
+  color: var(--ink);
+}
+.pairs-legend .support.none {
+  color: var(--g600);
+}
+.pairs-note {
+  max-width: 72ch;
+  margin: 0 0 24px;
+  color: var(--g900);
+  font-size: 15px;
+}
+.pairs-note a {
+  color: var(--blue);
+  text-decoration: none;
+}
+.pairs-note a:hover {
+  text-decoration: underline;
+}
+@media (max-width: 640px) {
+  .pairs-legend .support {
+    margin-left: 0;
+  }
+}
+.cols.second {
+  border-top: 0;
+}

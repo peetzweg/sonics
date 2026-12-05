@@ -32,6 +32,74 @@ describe("presets", () => {
     }
   });
 
+  it("are frozen: the eight sounds are exactly these numbers", () => {
+    // The built-in presets are a deliberate sound design (the click is a
+    // reconstruction). Changing one changes how every app using it sounds —
+    // if this fails, that had better be the intention.
+    expect(presets).toEqual({
+      click: {
+        volume: 0.9,
+        ticks: [
+          { at: 0, gain: 0.5, freq: 3120, q: 7, decay: 0.0032 },
+          { at: 0.0276, gain: 0.66, freq: 3120, q: 7, decay: 0.0032 },
+        ],
+      },
+      tap: { volume: 0.8, ticks: [{ at: 0, gain: 0.55, freq: 2600, q: 6, decay: 0.004, bright: 0.4 }] },
+      tick: {
+        volume: 0.7,
+        ticks: [{ at: 0, gain: 0.4, freq: 4200, q: 9, decay: 0.0018, tail: 0.3, bright: 0.7 }],
+      },
+      pop: {
+        volume: 0.9,
+        ticks: [{ at: 0, gain: 0.6, freq: 1400, q: 5, decay: 0.006, bright: 0.25, tail: 0.8 }],
+      },
+      toggleOn: {
+        volume: 0.85,
+        ticks: [
+          { at: 0, gain: 0.45, freq: 2600, q: 7, decay: 0.003 },
+          { at: 0.03, gain: 0.6, freq: 3500, q: 7, decay: 0.0035 },
+        ],
+      },
+      toggleOff: {
+        volume: 0.85,
+        ticks: [
+          { at: 0, gain: 0.55, freq: 3200, q: 7, decay: 0.003 },
+          { at: 0.03, gain: 0.45, freq: 2300, q: 7, decay: 0.0035 },
+        ],
+      },
+      success: {
+        volume: 0.85,
+        ticks: [
+          { at: 0, gain: 0.5, freq: 2637, q: 8, decay: 0.006, tail: 0.9, noise: 0.3 },
+          { at: 0.09, gain: 0.55, freq: 3520, q: 8, decay: 0.008, tail: 0.9, noise: 0.3 },
+        ],
+      },
+      error: {
+        volume: 0.85,
+        ticks: [
+          { at: 0, gain: 0.55, freq: 320, q: 4, decay: 0.02, tail: 0.9, noise: 0.2, bright: 0.05 },
+          { at: 0.12, gain: 0.55, freq: 300, q: 4, decay: 0.02, tail: 0.9, noise: 0.2, bright: 0.05 },
+        ],
+      },
+    });
+    expect(DEFAULT_TICK).toEqual({
+      at: 0,
+      gain: 0.5,
+      freq: 3120,
+      q: 7,
+      decay: 0.0032,
+      noise: 1,
+      tail: 0.6,
+      bright: 0.55,
+      partial: 3.3,
+      attack: 0.0004,
+      curve: "linear",
+      wave: "sine",
+      filter: "bandpass",
+      ring: 1.25,
+    });
+  });
+
   it("the default click is the ElevenLabs-style double tick ~27.6ms apart", () => {
     const [a, b] = presets.click.ticks;
     expect(presets.click.ticks).toHaveLength(2);

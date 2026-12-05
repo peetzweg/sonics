@@ -697,4 +697,4 @@ export const cuelume = {
 export type CuelumeName = keyof typeof cuelume;
 
 /** Every cuelume sound name. */
-export const cuelumeNames = Object.keys(cuelume) as CuelumeName[];
+export const cuelumeNames = /* @__PURE__ */ Object.keys(cuelume) as CuelumeName[];

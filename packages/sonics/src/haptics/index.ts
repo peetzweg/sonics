@@ -418,8 +418,12 @@ export function feel(sound: SoundInput, opts: FeelOptions = {}): void {
   if (paired !== false) {
     // The haptic first: on iOS its first tick has to happen inside the gesture.
     // If the name is unknown, play() below is the one that says so.
-    const own = paired === undefined;
-    fire(own ? sound : paired, { when: playOpts.when, rate: own ? playOpts.rate : 1 }, own);
+    const itsOwn = paired === undefined;
+    fire(
+      itsOwn ? sound : paired,
+      { when: playOpts.when, rate: itsOwn ? playOpts.rate : 1 },
+      itsOwn
+    );
   }
   play(sound, playOpts);
 }

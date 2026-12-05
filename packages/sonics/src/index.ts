@@ -175,9 +175,10 @@ export function context(): AudioContext {
   if (!_ctx) {
     const ctx = (_ctx = new AC());
     _master = ctx.createGain();
-    _master.gain.value = _volume;
-    _master.connect(ctx.destination);
+    _master.gain.value = _muted ? 0 : _volume;
+    softClip(ctx, _master, ctx.destination);
     _noiseBuf = whiteNoise(ctx, NOISE_SECONDS);
+    _voices.clear();
     ctx.addEventListener("statechange", settle);
     watchPage();
   }
@@ -312,8 +313,10 @@ export function setAudioSession(type: AudioSessionType): boolean {
   }
 }
 
+/** Mute everything: nothing new plays, and whatever is still ringing fades out. */
 export function setMuted(m: boolean): void {
   _muted = !!m;
+  level();
 }
 export function isMuted(): boolean {
   return _muted;
@@ -321,11 +324,44 @@ export function isMuted(): boolean {
 
 /** Master volume, 0..1 (or higher). Applied to every sound. */
 export function setVolume(v: number): void {
-  _volume = Math.max(0, v);
-  if (_master) _master.gain.value = _volume;
+  _volume = Math.max(0, +v || 0);
+  level();
 }
 export function getVolume(): number {
   return _volume;
+}
+
+/** Move the master gain to where it should be — over ~30 ms, because a step
+ *  in gain while a sound is ringing is itself a click. */
+function level(): void {
+  if (!_ctx || !_master || _ctx.state === "closed") return;
+  const gain = _master.gain;
+  const t = _ctx.currentTime;
+  gain.cancelScheduledValues(t);
+  gain.setTargetAtTime(_muted ? 0 : _volume, t, 0.01);
+}
+
+// The destination hard-clips at ±1. One sound peaks well under that, but a
+// burst landing on the same instant can add up past it, and a hard clip on a
+// click is a crackle. So the master bus ends in a soft clipper: exactly
+// linear up to KNEE — a sound on its own passes through untouched — then
+// easing into ±1 instead of slamming into it. A waveshaper adds no latency.
+const KNEE = 0.7;
+const HEADROOM = 4; // the curve covers sums up to ±4
+
+function softClip(ctx: BaseAudioContext, src: AudioNode, dest: AudioNode): void {
+  const half = 2048; // an odd-length table, so silence maps to exactly 0
+  const curve = new Float32Array(2 * half + 1);
+  for (let i = 0; i < curve.length; i++) {
+    const x = ((i - half) / half) * HEADROOM;
+    const over = Math.abs(x) - KNEE;
+    curve[i] = over <= 0 ? x : Math.sign(x) * (KNEE + (1 - KNEE) * Math.tanh(over / (1 - KNEE)));
+  }
+  const scale = ctx.createGain();
+  scale.gain.value = 1 / HEADROOM; // the shaper reads its table over -1..1
+  const shaper = ctx.createWaveShaper();
+  shaper.curve = curve;
+  src.connect(scale).connect(shaper).connect(dest);
 }
 
 function whiteNoise(ctx: BaseAudioContext, seconds: number): AudioBuffer {
@@ -433,7 +469,7 @@ function attachShimmer(
   dest: AudioNode,
   s: Shimmer,
   rate = 1
-): AudioNode[] {
+): [DelayNode, BiquadFilterNode, GainNode, GainNode] {
   const delay = ctx.createDelay(1);
   delay.delayTime.value = shimmerDelay(s, rate);
 
@@ -508,6 +544,40 @@ interface Pending {
 }
 let _pending: Pending[] = [];
 
+// Every play() is a voice: a handful of nodes that live until the sound has
+// rung out. Holding a key down or scrubbing a list can ask for hundreds a
+// second, so there is a ceiling. Past it the oldest voice — the one that has
+// mostly decayed already — is faded out to make room.
+const MAX_VOICES = 16;
+
+interface Voice {
+  nodes: AudioNode[];
+  /** The gains its sound leaves through: the bus and, if any, the shimmer's wet. */
+  outs: AudioParam[];
+  timer: ReturnType<typeof setTimeout>;
+}
+const _voices = new Set<Voice>(); // in insertion order: the first is the oldest
+
+function release(voice: Voice): void {
+  _voices.delete(voice);
+  clearTimeout(voice.timer);
+  for (const n of voice.nodes) {
+    try {
+      n.disconnect();
+    } catch {
+      /* already gone */
+    }
+  }
+}
+
+function steal(ctx: AudioContext, voice: Voice): void {
+  _voices.delete(voice);
+  clearTimeout(voice.timer);
+  // ~20 ms to silence: cutting it dead would click
+  for (const out of voice.outs) out.setTargetAtTime(0, ctx.currentTime, 0.004);
+  voice.timer = setTimeout(() => release(voice), 40);
+}
+
 function flush(ctx: AudioContext): void {
   const due = _pending;
   _pending = [];
@@ -570,27 +640,29 @@ function schedule(ctx: AudioContext, spec: Sound, opts: PlayOptions): void {
   const rate = tapeSpeed(opts.rate);
   const wait = Math.max(0, opts.when || 0) + LEAD;
 
-  const bus = ctx.createGain();
-  const air: AudioNode[] = [];
+  if (_voices.size >= MAX_VOICES) steal(ctx, _voices.values().next().value!);
 
+  const bus = ctx.createGain();
   // Release the voice once it has rung out: the wait before it starts, plus
   // what was actually scheduled at this rate, plus a little slack. Armed
   // first, so a spec the browser rejects half-way cannot leak its nodes.
-  setTimeout(
-    () => {
-      try {
-        bus.disconnect();
-        for (const n of air) n.disconnect();
-      } catch {
-        /* already gone */
-      }
-    },
-    (wait + specDuration(spec, rate) + 0.1) * 1000 || 0
-  );
+  const voice: Voice = {
+    nodes: [bus],
+    outs: [bus.gain],
+    timer: setTimeout(
+      () => release(voice),
+      (wait + specDuration(spec, rate) + 0.1) * 1000 || 0
+    ),
+  };
+  _voices.add(voice);
 
   bus.gain.value = (spec.volume ?? 0.9) * volume;
   bus.connect(_master!);
-  if (spec.shimmer) air.push(...attachShimmer(ctx, bus, _master!, spec.shimmer, rate));
+  if (spec.shimmer) {
+    const air = attachShimmer(ctx, bus, _master!, spec.shimmer, rate);
+    voice.nodes.push(...air);
+    voice.outs.push(air[3].gain);
+  }
 
   const start = ctx.currentTime + wait;
   const jitter = (amt: number) => 1 + (Math.random() * 2 - 1) * amt;

@@ -184,7 +184,8 @@ export function SonicsProvider({
   const choose = useCallback(
     (choice: Prefs) => {
       const next = { ...latest.current.prefs, ...choice };
-      latest.current = { ...latest.current, prefs: next };
+      // Both, so a second call in the same tick (toggle twice) sees the first one's result.
+      latest.current = { prefs: next, enabled: choice.enabled ?? latest.current.enabled };
       setPrefs(next);
       savePrefs(storageKey, next);
     },

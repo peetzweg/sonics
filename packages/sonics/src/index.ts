@@ -203,6 +203,7 @@ export function context(): AudioContext {
     softClip(ctx, _master, ctx.destination);
     _noiseBuf = whiteNoise(ctx, NOISE_SECONDS);
     _voices.clear();
+    _ran = false;
     ctx.addEventListener("statechange", settle);
     watchPage();
   }
@@ -553,6 +554,11 @@ function tapeSpeed(rate: number | undefined): number {
 // for long. Feedback that arrives a quarter of a second late is no longer
 // feedback, and a queue of stale clicks must never burst out at once.
 const STALE_MS = 250;
+// Except the very first time the context starts: an iPhone waking its audio
+// from cold, or a Bluetooth headset, can take longer than that, and the first
+// tap would be silent. A sound asked for later (`when`) waits that much longer.
+const FIRST_STALE_MS = 1000;
+let _ran = false;
 const MAX_PENDING = 8;
 const LEAD = 0.005; // seconds of scheduling headroom, so an attack is never cut
 
@@ -565,8 +571,11 @@ let _pending: Pending[] = [];
 
 // Every play() is a voice: a handful of nodes that live until the sound has
 // rung out. Holding a key down or scrubbing a list can ask for hundreds a
-// second, so there is a ceiling. Past it the oldest voice — the one that has
-// mostly decayed already — is faded out to make room.
+// second, so there is a ceiling on how many ring at once. Past it, of the
+// voices ringing while the new one would, the one that ends soonest (the one
+// that has mostly decayed already) is faded out to make room. A voice
+// scheduled for later doesn't count against one ringing now: a jingle of
+// twenty notes laid out ahead keeps all twenty.
 const MAX_VOICES = 16;
 
 interface Voice {
@@ -574,6 +583,9 @@ interface Voice {
   /** The gains its sound leaves through: the bus and, if any, the shimmer's wet. */
   outs: AudioParam[];
   timer: ReturnType<typeof setTimeout>;
+  /** When it starts and has rung out, on the context's clock. */
+  start: number;
+  end: number;
 }
 const _voices = new Set<Voice>(); // in insertion order: the first is the oldest
 
@@ -602,8 +614,10 @@ function flush(ctx: AudioContext): void {
   _pending = [];
   if (doc()?.hidden) return;
   const t = now();
+  const grace = _ran ? STALE_MS : FIRST_STALE_MS;
+  _ran = true;
   for (const p of due) {
-    if (t - p.asked > STALE_MS) continue;
+    if (t - p.asked > grace + Math.max(0, p.opts.when || 0) * 1000) continue;
     try {
       schedule(ctx, p.spec, p.opts);
     } catch (err) {
@@ -659,7 +673,14 @@ function schedule(ctx: AudioContext, spec: Sound, opts: PlayOptions): void {
   const rate = tapeSpeed(opts.rate);
   const wait = Math.max(0, opts.when || 0) + LEAD;
 
-  if (_voices.size >= MAX_VOICES) steal(ctx, _voices.values().next().value!);
+  const start = ctx.currentTime + wait;
+  const end = start + specDuration(spec, rate);
+  const ringing = [..._voices].filter((v) => v.start < end && v.end > start);
+  if (ringing.length >= MAX_VOICES)
+    steal(
+      ctx,
+      ringing.reduce((a, b) => (b.end < a.end ? b : a))
+    );
 
   const bus = ctx.createGain();
   // Release the voice once it has rung out: the wait before it starts, plus
@@ -668,7 +689,9 @@ function schedule(ctx: AudioContext, spec: Sound, opts: PlayOptions): void {
   const voice: Voice = {
     nodes: [bus],
     outs: [bus.gain],
-    timer: setTimeout(() => release(voice), (wait + specDuration(spec, rate) + 0.1) * 1000 || 0),
+    timer: setTimeout(() => release(voice), (end - start + wait + 0.1) * 1000 || 0),
+    start,
+    end,
   };
   _voices.add(voice);
 
@@ -680,7 +703,6 @@ function schedule(ctx: AudioContext, spec: Sound, opts: PlayOptions): void {
     voice.outs.push(air[3].gain);
   }
 
-  const start = ctx.currentTime + wait;
   const jitter = (amt: number) => 1 + (Math.random() * 2 - 1) * amt;
 
   for (const raw of spec.ticks) {

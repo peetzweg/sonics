@@ -160,6 +160,34 @@ describe("play on a context that is not running", () => {
     expect(ctx.started.length).toBeGreaterThan(0);
   });
 
+  it("gives the very first start longer: a cold iPhone or a headset can take over 250ms", async () => {
+    FakeAudioContext.policy = "pending";
+    core.play("click");
+    const ctx = FakeAudioContext.last;
+    vi.advanceTimersByTime(600);
+    ctx.setState("running");
+    expect(ctx.started.length).toBeGreaterThan(0);
+
+    // Once it has run, a sound kept waiting as long is late, and dropped.
+    const before = ctx.started.length;
+    ctx.setState("interrupted");
+    core.play("click");
+    vi.advanceTimersByTime(600);
+    ctx.setState("running");
+    expect(ctx.started).toHaveLength(before);
+  });
+
+  it("lets a sound asked for later wait as much longer", async () => {
+    await core.unlock();
+    const ctx = FakeAudioContext.last;
+    ctx.setState("interrupted");
+    FakeAudioContext.policy = "pending";
+    core.play("click", { when: 1 });
+    vi.advanceTimersByTime(600); // still before it was due
+    ctx.setState("running");
+    expect(ctx.started.length).toBeGreaterThan(0);
+  });
+
   it("plays a just-requested sound when a later gesture unlocks audio", async () => {
     // pointerdown on a phone is not an activation: play() cannot start audio
     // there, but the pointerup a moment later can.

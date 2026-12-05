@@ -15,7 +15,7 @@ Make sonics dependable on phones, and let you feel it: haptics, a sound kit that
 ### Fixed
 
 - **Auto-unlock did not work on phones.** `armAutoUnlock()` listened for `touchstart` and `pointerdown`, which are not user activations for touch, and removed its listeners after the first event. It now listens for `keydown`, `mousedown`, `pointerup`, `touchend` and `click`, and keeps listening until the context is running.
-- **iOS `"interrupted"`.** `play()` and `unlock()` resume from every non-running state, on the next gesture and on `visibilitychange` / `pageshow`. A sound asked for while the context is stopped is scheduled against the running clock once it resumes, or dropped after 250 ms — never played late.
+- **iOS `"interrupted"`.** `play()` and `unlock()` resume from every non-running state, on the next gesture and on `visibilitychange` / `pageshow`. A sound asked for while the context is stopped is scheduled against the running clock once it resumes, or dropped after 250 ms (1 s the very first time the context starts, and longer by its `when`) — never played late.
 - **`rate` now means one thing**: every frequency × rate, every time ÷ rate. It used to skip `glideTo`, `glideTime`, `attack` and the shimmer.
 - **Sounds cut short or never heard:** the cleanup timer ignored `when` (a sound scheduled further ahead than its own length was disconnected before it started), cut the shimmer tail early at `rate` > 1, and under-measured ticks with `ring` < 1.
 - **React:** the provider no longer stores defaults as if the user had chosen them (which made "off, because of reduced motion" permanent), no longer reads storage during render (hydration), and `useSound`'s trigger is now really stable and can be passed straight to `onClick`.
@@ -28,6 +28,7 @@ Make sonics dependable on phones, and let you feel it: haptics, a sound kit that
 - **`decode()` is stricter**: it throws on valid JSON that is not a sound spec.
 - **`unlock()` never rejects.**
 - **`setMuted(true)` also fades out what is still ringing**, and `setVolume()` glides instead of stepping.
-- **Overlapping sounds:** at most 16 ring at once (the oldest fades out), and the master bus ends in a soft clipper that is linear below 0.7. A single sound is unchanged — every built-in and cuelume preset renders to the same samples as 0.2.0.
+- **Overlapping sounds:** at most 16 ring at once (of those ringing, the one that ends soonest fades out; a sound scheduled for later doesn't count against one ringing now), and the master bus ends in a soft clipper that is linear below 0.7. A single sound is unchanged — every built-in and cuelume preset renders to the same samples as 0.2.0.
 - **The core is bigger.** `import { play }` is 3.0 kB min+gzip (it was 1.8 kB); everything is 3.9 kB (was 2.7 kB). That is the price of the fixes above. The README's "~3 KB" was never measured; sizes now come from `pnpm --filter=sonics size`, which CI holds to a budget.
+- **`armAutoUnlock()` resumes a context that stops**, on the next key or click, including one you suspended yourself with `context().suspend()`. The React provider always arms it.
 - React: stored preferences from 0.2 are read as the user's choices. `SonicsControls` has three new fields.

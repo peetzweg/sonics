@@ -44,6 +44,12 @@ describe("many rapid plays", () => {
     expect(feeding()).toHaveLength(16);
   });
 
+  it("doesn't steal a voice scheduled for later: twenty notes laid out ahead all play", () => {
+    for (let i = 0; i < 20; i++) core.play("click", { when: i * 0.1 });
+    expect(feeding()).toHaveLength(20);
+    expect(feeding().every((g) => g.gain.events.length === 0)).toBe(true);
+  });
+
   it("holds the ceiling through a burst of hundreds", () => {
     for (let i = 0; i < 300; i++) core.play("click");
     vi.advanceTimersByTime(50);
@@ -63,7 +69,8 @@ describe("many rapid plays", () => {
     };
     core.play(chime);
     const [bus, wet] = feeding();
-    for (let i = 0; i < 16; i++) core.play("click");
+    // (Sounds that ring on longer than the chime, so it's the one that ends soonest, and the one to go.)
+    for (let i = 0; i < 16; i++) core.play({ ticks: [{ decay: 8, noise: 0, bright: 0 }] });
     expect(bus.gain.target).toBe(0);
     expect(wet.gain.target).toBe(0);
   });

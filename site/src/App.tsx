@@ -577,7 +577,8 @@ play("nudge");`}</pre>
           sub-1&nbsp;kb synth + designer pattern, and{" "}
           <a href="https://haptics.lochie.me/">web-haptics</a> (lochie axon) for the design→export
           loop this mirrors — and for the eleven haptic patterns, and the two tricks that fire them,
-          behind <code>sonics/haptics</code>. also <a href="https://www.drpetter.se/project_sfxr.html">sfxr</a>,{" "}
+          behind <code>sonics/haptics</code>. also{" "}
+          <a href="https://www.drpetter.se/project_sfxr.html">sfxr</a>,{" "}
           <a href="https://github.com/chr15m/jsfxr">jsfxr</a>,{" "}
           <a href="https://jfxr.frozenfractal.com/">jfxr</a>, <a href="https://snd.dev/">snd-lib</a>
           , and <a href="https://github.com/joshwcomeau/use-sound">use-sound</a>. the default{" "}

@@ -109,7 +109,11 @@ function derive(spec: Sound): Pulse[] {
 }
 
 /** Build a pattern from onsets: each pulse is trimmed to end before the next begins. */
-function assemble(starts: number[], durations: number[], intensities: (number | undefined)[]): Pulse[] {
+function assemble(
+  starts: number[],
+  durations: number[],
+  intensities: (number | undefined)[]
+): Pulse[] {
   const pulses: Pulse[] = [];
   let end = 0;
   for (let i = 0; i < starts.length; i++) {
@@ -126,7 +130,8 @@ function assemble(starts: number[], durations: number[], intensities: (number | 
 
 /** Move a pattern in time the way `rate` and `when` move its sound: onsets follow, pulse lengths stay. */
 function retime(pulses: readonly Pulse[], opts: HapticOptions): readonly Pulse[] {
-  const rate = opts.rate !== undefined && opts.rate > 0 && Number.isFinite(opts.rate) ? opts.rate : 1;
+  const rate =
+    opts.rate !== undefined && opts.rate > 0 && Number.isFinite(opts.rate) ? opts.rate : 1;
   const wait = Math.max(0, opts.when || 0) * 1000;
   if (rate === 1 && !wait) return pulses;
   return assemble(

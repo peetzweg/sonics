@@ -18,7 +18,12 @@ const btn: React.CSSProperties = {
   padding: "10px 16px",
   cursor: "pointer",
 };
-const row: React.CSSProperties = { display: "flex", gap: 8, alignItems: "center", margin: "12px 0" };
+const row: React.CSSProperties = {
+  display: "flex",
+  gap: 8,
+  alignItems: "center",
+  margin: "12px 0",
+};
 const muted: React.CSSProperties = { color: "#9a9aab" };
 
 function Demo() {

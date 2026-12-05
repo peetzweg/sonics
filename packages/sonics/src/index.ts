@@ -296,12 +296,7 @@ function watchPage(): void {
 
 /** The session types of the Audio Session API (https://w3c.github.io/audio-session/). */
 export type AudioSessionType =
-  | "auto"
-  | "ambient"
-  | "transient"
-  | "transient-solo"
-  | "playback"
-  | "play-and-record";
+  "auto" | "ambient" | "transient" | "transient-solo" | "playback" | "play-and-record";
 
 /**
  * Tell the browser what kind of audio this *page* plays (Safari 16.4+,
@@ -673,10 +668,7 @@ function schedule(ctx: AudioContext, spec: Sound, opts: PlayOptions): void {
   const voice: Voice = {
     nodes: [bus],
     outs: [bus.gain],
-    timer: setTimeout(
-      () => release(voice),
-      (wait + specDuration(spec, rate) + 0.1) * 1000 || 0
-    ),
+    timer: setTimeout(() => release(voice), (wait + specDuration(spec, rate) + 0.1) * 1000 || 0),
   };
   _voices.add(voice);
 

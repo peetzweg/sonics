@@ -95,7 +95,9 @@ let failed = false;
 console.log(`\n${"".padEnd(46)}     min      gzip    brotli    budget (gzip)`);
 for (const shape of shapes) {
   const external = shape.external ?? ["react"];
-  const alias = Object.fromEntries(Object.entries(entry).filter(([name]) => !external.includes(name)));
+  const alias = Object.fromEntries(
+    Object.entries(entry).filter(([name]) => !external.includes(name))
+  );
   const result = await build({
     stdin: { contents: shape.code, resolveDir: dist, loader: "js" },
     bundle: true,

@@ -147,14 +147,18 @@ describe("toVibrate — a pattern as navigator.vibrate's on/off list", () => {
 
   it("zero intensity is silence, not a pulse", () => {
     expect(toVibrate([{ duration: 30, intensity: 0 }])).toEqual([]);
-    expect(toVibrate([{ duration: 10 }, { duration: 30, intensity: 0 }, { duration: 10 }])).toEqual([
-      10, 30, 10,
-    ]);
+    expect(toVibrate([{ duration: 10 }, { duration: 30, intensity: 0 }, { duration: 10 }])).toEqual(
+      [10, 30, 10]
+    );
   });
 
   it("keeps every pulse start on its millisecond, with no drift from rounding", () => {
     // fractional onsets, as derived from a sound: 27.6 ms apart
-    const list = toVibrate([{ duration: 10 }, { delay: 17.6, duration: 10 }, { delay: 17.6, duration: 10 }]);
+    const list = toVibrate([
+      { duration: 10 },
+      { delay: 17.6, duration: 10 },
+      { delay: 17.6, duration: 10 },
+    ]);
     expect(list).toEqual([10, 18, 10, 17, 10]);
     expect(list.every(Number.isInteger)).toBe(true);
     // second pulse starts at 28 (27.6), third at 55 (55.2)
@@ -398,7 +402,12 @@ describe("hapticOf — a sound's tactile half", () => {
   it("treats layered ticks as one strike, and never lets pulses overlap", () => {
     const layered = { ticks: [{ at: 0, gain: 0.3 }, { at: 0.002, gain: 0.6 }, { at: 0.05 }] };
     expect(haptics.hapticOf(layered)).toHaveLength(2);
-    const tight = { ticks: [{ at: 0, decay: 0.02 }, { at: 0.02, decay: 0.02 }] };
+    const tight = {
+      ticks: [
+        { at: 0, decay: 0.02 },
+        { at: 0.02, decay: 0.02 },
+      ],
+    };
     const [first, second] = haptics.hapticOf(tight);
     expect(first.duration).toBe(16); // trimmed to leave a gap before the next one
     expect(second.delay).toBe(4);

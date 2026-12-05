@@ -33,7 +33,12 @@ describe("server rendering", () => {
         createElement(Probe)
       )
     );
-    expect(read(html)).toEqual({ enabled: false, haptics: false, volume: 0.4, reducedMotion: false });
+    expect(read(html)).toEqual({
+      enabled: false,
+      haptics: false,
+      volume: 0.4,
+      reducedMotion: false,
+    });
   });
 
   it("the hooks work without a provider", () => {

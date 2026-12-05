@@ -66,7 +66,9 @@ describe("play() never breaks the button it is attached to", () => {
     expect(() => core.play({ ticks: [{ decay: Infinity }] })).not.toThrow();
     expect(warn).toHaveBeenCalled();
     vi.runAllTimers();
-    const buses = FakeAudioContext.last.nodes.filter((n) => n.outputs.length === 0 && n.kind === "gain");
+    const buses = FakeAudioContext.last.nodes.filter(
+      (n) => n.outputs.length === 0 && n.kind === "gain"
+    );
     expect(buses.some((n) => n.disconnected)).toBe(true);
   });
 

@@ -218,3 +218,44 @@ describe("page lifecycle", () => {
     expect(ctx.resumeCalls).toBe(before);
   });
 });
+
+describe("setAudioSession", () => {
+  it("sets navigator.audioSession.type where the API exists", () => {
+    const audioSession = { type: "auto" };
+    vi.stubGlobal("navigator", { audioSession });
+    expect(core.setAudioSession("ambient")).toBe(true);
+    expect(audioSession.type).toBe("ambient");
+  });
+
+  it("is a harmless no-op where it does not", () => {
+    vi.stubGlobal("navigator", {});
+    expect(core.setAudioSession("ambient")).toBe(false);
+    vi.stubGlobal("navigator", undefined);
+    expect(core.setAudioSession("ambient")).toBe(false);
+  });
+
+  it("reports false when the browser ignores or refuses the type", () => {
+    // WebKit drops the assignment in a frame without the microphone policy
+    const ignoring = Object.defineProperty({}, "type", { get: () => "auto", set: () => {} });
+    vi.stubGlobal("navigator", { audioSession: ignoring });
+    expect(core.setAudioSession("ambient")).toBe(false);
+
+    const throwing = Object.defineProperty({}, "type", {
+      get: () => "auto",
+      set: () => {
+        throw new TypeError("not a valid enum value");
+      },
+    });
+    vi.stubGlobal("navigator", { audioSession: throwing });
+    expect(core.setAudioSession("ambient")).toBe(false);
+  });
+
+  it("is never applied behind the app's back", async () => {
+    const audioSession = { type: "auto" };
+    vi.stubGlobal("navigator", { audioSession });
+    core.armAutoUnlock();
+    await core.unlock();
+    core.play("click");
+    expect(audioSession.type).toBe("auto");
+  });
+});

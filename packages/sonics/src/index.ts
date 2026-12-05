@@ -265,6 +265,49 @@ function watchPage(): void {
   w.addEventListener("pageshow", wake);
 }
 
+/** The session types of the Audio Session API (https://w3c.github.io/audio-session/). */
+export type AudioSessionType =
+  | "auto"
+  | "ambient"
+  | "transient"
+  | "transient-solo"
+  | "playback"
+  | "play-and-record";
+
+/**
+ * Tell the browser what kind of audio this *page* plays (Safari 16.4+,
+ * `navigator.audioSession`). For an app whose only audio is UI sound, pin it:
+ *
+ *   setAudioSession("ambient");
+ *
+ * "ambient" maps to iOS's ambient category: the sounds mix with whatever the
+ * user is listening to instead of pausing or ducking it, and they obey the
+ * ring/silent switch.
+ *
+ * sonics does not do this for you, because the setting belongs to the whole
+ * page, not to sonics. Left on the default "auto", WebKit already treats a
+ * page that only uses Web Audio as ambient — but the moment an <audio> or
+ * <video> element is audible it switches the page to "playback", which
+ * silences other apps and ignores the silent switch. Pinning "ambient" stops
+ * that; it also means a video on the same page falls silent when the phone
+ * is on silent, which is why it is your call.
+ *
+ * Returns whether the type took effect. `false` everywhere the API does not
+ * exist (Chrome, Firefox, Safari before 16.4) — nothing breaks, and those
+ * browsers mix Web Audio with other apps anyway.
+ */
+export function setAudioSession(type: AudioSessionType): boolean {
+  const nav = typeof navigator !== "undefined" ? navigator : undefined;
+  const session = (nav as { audioSession?: { type: string } } | undefined)?.audioSession;
+  if (!session) return false;
+  try {
+    session.type = type;
+    return session.type === type; // WebKit ignores the setter in some embedded frames
+  } catch {
+    return false;
+  }
+}
+
 export function setMuted(m: boolean): void {
   _muted = !!m;
 }

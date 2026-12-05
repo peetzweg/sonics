@@ -20,6 +20,16 @@
         "default": "./dist/index.js"
       }
     },
+    "./haptics": {
+      "import": {
+        "types": "./dist/haptics/index.d.mts",
+        "default": "./dist/haptics/index.mjs"
+      },
+      "require": {
+        "types": "./dist/haptics/index.d.ts",
+        "default": "./dist/haptics/index.js"
+      }
+    },
     "./presets": {
       "import": {
         "types": "./dist/presets/index.d.mts",

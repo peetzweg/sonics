@@ -24,11 +24,17 @@ export default defineConfig(() => {
       entry: { "presets/index": "src/presets/index.ts" },
       external: ["sonics"],
     },
+    // Haptics — the tactile half; shares the core's registry, so the core is external
+    {
+      ...shared,
+      entry: { "haptics/index": "src/haptics/index.ts" },
+      external: ["sonics"],
+    },
     // React bindings — react is external
     {
       ...shared,
       entry: { "react/index": "src/react/index.tsx" },
-      external: ["react", "react/jsx-runtime", "sonics"],
+      external: ["react", "react/jsx-runtime", "sonics", "sonics/haptics"],
       banner: { js: '"use client";' },
     },
   ];

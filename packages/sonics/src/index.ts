@@ -77,6 +77,24 @@ export interface Shimmer {
   lowpass: number;
 }
 
+/**
+ * One pulse of a haptic pattern: the motor runs for `duration`, at
+ * `intensity`, after `delay` of stillness.
+ *
+ * Unlike everything else in a spec these are **milliseconds**, not seconds —
+ * it is the shape `navigator.vibrate` thinks in, and the same shape
+ * web-haptics (https://github.com/lochie/web-haptics) uses, so a pattern can
+ * be handed to either library unchanged.
+ */
+export interface Pulse {
+  /** How long the pulse lasts, in ms. */
+  duration: number;
+  /** Strength, 0..1. Default 1. */
+  intensity?: number;
+  /** Stillness before this pulse, in ms. Default 0. */
+  delay?: number;
+}
+
 /** A complete sound: master volume plus one or more ticks. */
 export interface Sound {
   /** Master gain for the whole sound. Default 0.9. */
@@ -84,6 +102,12 @@ export interface Sound {
   ticks: Tick[];
   /** Optional feedback-delay tail applied to the whole sound. */
   shimmer?: Shimmer;
+  /**
+   * The sound's tactile half: the haptic pattern that belongs to it. The core
+   * never reads this — `feel()` from `sonics/haptics` does, and falls back to
+   * a pattern derived from the ticks when it is missing.
+   */
+  haptic?: readonly Pulse[];
   /** Optional label, purely for humans. */
   name?: string;
 }

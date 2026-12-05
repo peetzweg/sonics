@@ -5,8 +5,16 @@
     "noEmit": true,
     "types": [],
     "paths": {
-      "sonics": ["./src/index.ts"]
+      "sonics": [
+        "./src/index.ts"
+      ],
+      "sonics/haptics": [
+        "./src/haptics/index.ts"
+      ]
     }
   },
-  "include": ["src", "test"]
+  "include": [
+    "src",
+    "test"
+  ]
 }

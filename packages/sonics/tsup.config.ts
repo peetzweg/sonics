@@ -35,7 +35,12 @@ export default defineConfig(() => {
       ...shared,
       entry: { "react/index": "src/react/index.tsx" },
       external: ["react", "react/jsx-runtime", "sonics", "sonics/haptics"],
+      // Hooks and context: a client module for React Server Components. tsup's
+      // extra tree-shaking pass (rollup) strips module-level directives, so it
+      // is off for this entry — there is nothing in it to shake anyway, every
+      // dependency is external.
       banner: { js: '"use client";' },
+      treeshake: false,
     },
   ];
 });

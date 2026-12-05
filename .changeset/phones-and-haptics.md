@@ -19,6 +19,7 @@ Make sonics dependable on phones, and let you feel it: haptics, a sound kit that
 - **`rate` now means one thing**: every frequency × rate, every time ÷ rate. It used to skip `glideTo`, `glideTime`, `attack` and the shimmer.
 - **Sounds cut short or never heard:** the cleanup timer ignored `when` (a sound scheduled further ahead than its own length was disconnected before it started), cut the shimmer tail early at `rate` > 1, and under-measured ticks with `ring` < 1.
 - **React:** the provider no longer stores defaults as if the user had chosen them (which made "off, because of reduced motion" permanent), no longer reads storage during render (hydration), and `useSound`'s trigger is now really stable and can be passed straight to `onClick`.
+- **`sonics/react` ships its `"use client"` directive.** It was configured but stripped by the build, so importing the provider or a hook from a React Server Component failed.
 - The playground's built-in `tick` / `success` / `error` buttons loaded the cuelume sounds of the same name.
 
 ### Changed — worth a look when upgrading

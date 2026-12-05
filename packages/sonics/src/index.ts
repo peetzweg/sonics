@@ -513,27 +513,56 @@ function flush(ctx: AudioContext): void {
   _pending = [];
   if (doc()?.hidden) return;
   const t = now();
-  for (const p of due) if (t - p.asked <= STALE_MS) schedule(ctx, p.spec, p.opts);
+  for (const p of due) {
+    if (t - p.asked > STALE_MS) continue;
+    try {
+      schedule(ctx, p.spec, p.opts);
+    } catch (err) {
+      complain(p.spec, err);
+    }
+  }
 }
 
-/** Play a sound now. `sound` is a spec, a preset name, or an encoded string. */
+// One console line per distinct problem, not one per click.
+const _warned = new Set<string>();
+function complain(sound: SoundInput, err: unknown): void {
+  const what = typeof sound === "string" ? `"${sound.slice(0, 48)}"` : "a spec";
+  const why = err instanceof Error ? err.message.replace(/^sonics: /, "") : String(err);
+  const line = `sonics: play() skipped ${what} — ${why}`;
+  if (_warned.has(line) || _warned.size >= 32) return;
+  _warned.add(line);
+  if (typeof console !== "undefined") console.warn(line);
+}
+
+/**
+ * Play a sound now. `sound` is a spec, a preset name, or an encoded string.
+ *
+ * Never throws: it is called from click handlers, and a sound is never worth
+ * a broken button. A name nobody registered, a mangled string or a spec the
+ * browser rejects logs one `console.warn` and stays silent. Use `resolve()`
+ * when you want the error instead.
+ */
 export function play(sound: SoundInput, opts: PlayOptions = {}): void {
-  if (_muted || !ctor()) return;
-  if (doc()?.hidden) return; // don't play in background tabs
+  try {
+    if (_muted || !ctor()) return;
+    if (doc()?.hidden) return; // don't play in background tabs
 
-  const spec = resolve(sound);
-  if (!spec.ticks?.length) return;
+    const spec = resolve(sound);
+    if (!spec.ticks.length) return;
 
-  const ctx = context();
-  if (ctx.state === "running") {
-    schedule(ctx, spec, opts);
-    return;
+    const ctx = context();
+    if (ctx.state === "running") {
+      schedule(ctx, spec, opts);
+      return;
+    }
+    // Suspended, or interrupted (iOS). Scheduling against a stopped clock
+    // means the sound lands whenever the clock happens to restart, so ask for
+    // a resume and schedule against the running clock once it is there.
+    if (_pending.push({ spec, opts, asked: now() }) > MAX_PENDING) _pending.shift();
+    void unlock();
+  } catch (err) {
+    complain(sound, err);
   }
-  // Suspended, or interrupted (iOS). Scheduling against a stopped clock means
-  // the sound lands whenever the clock happens to restart, so ask for a
-  // resume and schedule against the running clock once it is there.
-  if (_pending.push({ spec, opts, asked: now() }) > MAX_PENDING) _pending.shift();
-  void unlock();
 }
 
 function schedule(ctx: AudioContext, spec: Sound, opts: PlayOptions): void {
@@ -542,9 +571,26 @@ function schedule(ctx: AudioContext, spec: Sound, opts: PlayOptions): void {
   const wait = Math.max(0, opts.when || 0) + LEAD;
 
   const bus = ctx.createGain();
+  const air: AudioNode[] = [];
+
+  // Release the voice once it has rung out: the wait before it starts, plus
+  // what was actually scheduled at this rate, plus a little slack. Armed
+  // first, so a spec the browser rejects half-way cannot leak its nodes.
+  setTimeout(
+    () => {
+      try {
+        bus.disconnect();
+        for (const n of air) n.disconnect();
+      } catch {
+        /* already gone */
+      }
+    },
+    (wait + specDuration(spec, rate) + 0.1) * 1000 || 0
+  );
+
   bus.gain.value = (spec.volume ?? 0.9) * volume;
   bus.connect(_master!);
-  const air = spec.shimmer ? attachShimmer(ctx, bus, _master!, spec.shimmer, rate) : [];
+  if (spec.shimmer) air.push(...attachShimmer(ctx, bus, _master!, spec.shimmer, rate));
 
   const start = ctx.currentTime + wait;
   const jitter = (amt: number) => 1 + (Math.random() * 2 - 1) * amt;
@@ -560,20 +606,6 @@ function schedule(ctx: AudioContext, spec: Sound, opts: PlayOptions): void {
     }
     scheduleTick(ctx, bus, start, tick, _noiseBuf!, rate);
   }
-
-  // Release the voice once it has rung out: the wait before it starts, plus
-  // what was actually scheduled at this rate, plus a little slack.
-  setTimeout(
-    () => {
-      try {
-        bus.disconnect();
-        for (const n of air) n.disconnect();
-      } catch {
-        /* already gone */
-      }
-    },
-    (wait + specDuration(spec, rate) + 0.1) * 1000
-  );
 }
 
 /**
@@ -663,11 +695,21 @@ export function encode(spec: Sound): string {
   return b64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-/** Decode a string produced by `encode` back into a spec. */
+/** Decode a string produced by `encode` back into a spec. Throws if it is not one. */
 export function decode(str: string): Sound {
-  const b64 = str.replace(/-/g, "+").replace(/_/g, "/");
-  const json = decodeURIComponent(escape(atob(b64)));
-  return JSON.parse(json) as Sound;
+  let spec: unknown;
+  try {
+    const b64 = str.replace(/-/g, "+").replace(/_/g, "/");
+    spec = JSON.parse(decodeURIComponent(escape(atob(b64))));
+  } catch {
+    /* not base64, not UTF-8 or not JSON — reported below */
+  }
+  if (!isSound(spec)) throw new Error("sonics: not an encoded sound");
+  return spec;
+}
+
+function isSound(x: unknown): x is Sound {
+  return !!x && typeof x === "object" && Array.isArray((x as Sound).ticks);
 }
 
 // ---------------------------------------------------------------------------
@@ -757,21 +799,31 @@ export function registered(): Record<string, Sound> {
   return { ...presets, ...Object.fromEntries(registry) };
 }
 
-// ---------------------------------------------------------------------------
-// Internal
-// ---------------------------------------------------------------------------
-
-function resolve(sound: SoundInput): Sound {
-  if (typeof sound === "string") {
-    const named = registry.get(sound) ?? (sound in presets ? presets[sound as PresetName] : null);
-    if (named) return named;
-    try {
-      return decode(sound);
-    } catch {
-      throw new Error(`sonics: unknown preset or bad encoded string "${sound}"`);
-    }
+/**
+ * Turn whatever `play()` accepts into a spec: a registered name, a built-in
+ * preset name, an encoded string, or a spec itself.
+ *
+ * This is the strict path — it throws on a name nobody knows, a string that
+ * does not decode, or an object that is not a sound. `play()` is the lenient
+ * one: it catches that, warns once and stays silent.
+ */
+export function resolve(sound: SoundInput): Sound {
+  if (typeof sound !== "string") {
+    if (!isSound(sound)) throw new Error("sonics: not a sound spec (it needs a `ticks` array)");
+    return sound;
   }
-  return sound;
+  const named =
+    registry.get(sound) ??
+    // own properties only: "toString" and "constructor" are not presets
+    (Object.prototype.hasOwnProperty.call(presets, sound) ? presets[sound as PresetName] : null);
+  if (named) return named;
+  try {
+    return decode(sound);
+  } catch {
+    throw new Error(
+      `sonics: unknown sound "${sound.slice(0, 48)}" — not a preset, a registered name or an encoded spec`
+    );
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -784,6 +836,7 @@ export interface Sonics {
   sound: typeof sound;
   duration: typeof duration;
   presets: typeof presets;
+  resolve: typeof resolve;
   register: typeof register;
   registered: typeof registered;
   render: typeof render;
@@ -811,6 +864,7 @@ const sonics: Sonics = /* @__PURE__ */ Object.assign(
     sound,
     duration,
     presets,
+    resolve,
     register,
     registered,
     render,

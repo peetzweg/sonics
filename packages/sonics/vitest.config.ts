@@ -14,6 +14,6 @@ export default defineConfig({
   test: {
     // Node, no DOM: test/fake-audio.ts supplies a fake Web Audio + window where a test needs one
     environment: "node",
-    include: ["test/**/*.test.ts"],
+    include: ["test/**/*.test.{ts,tsx}"],
   },
 });

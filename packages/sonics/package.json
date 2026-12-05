@@ -96,8 +96,10 @@
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.4",
     "@types/react": "^18.3.31",
+    "@types/react-dom": "^18.3.7",
     "publint": "^0.3.21",
     "react": "^18.3.1",
+    "react-dom": "^18.3.1",
     "tsup": "^8.5.1",
     "typescript": "^5.9.3",
     "vitest": "^2.1.9"

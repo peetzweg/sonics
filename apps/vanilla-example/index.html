@@ -37,10 +37,12 @@
   </head>
   <body>
     <h1>sonics · vanilla JS</h1>
-    <p>Every button plays a sound synthesised at runtime — no audio files loaded.</p>
+    <p>Every button plays a sound synthesised at runtime — no audio files loaded. On a phone the presets also fire their haptic.</p>
     <div id="presets"></div>
     <h3>Custom sound</h3>
     <button id="custom">play a doorbell spec</button>
+    <h3>A wrong name</h3>
+    <button id="typo">play("sucess") — silent, one console warning</button>
     <script type="module" src="./src/main.ts"></script>
   </body>
 </html>

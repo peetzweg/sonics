@@ -1,4 +1,4 @@
-import { SonicsProvider, useSound, useSonics, SonicsButton } from "sonics/react";
+import { SonicsProvider, useFeel, useSound, useSonics, SonicsButton } from "sonics/react";
 import { presets } from "sonics";
 
 const wrap: React.CSSProperties = {
@@ -18,24 +18,39 @@ const btn: React.CSSProperties = {
   padding: "10px 16px",
   cursor: "pointer",
 };
+const row: React.CSSProperties = { display: "flex", gap: 8, alignItems: "center", margin: "12px 0" };
+const muted: React.CSSProperties = { color: "#9a9aab" };
 
 function Demo() {
-  const { enabled, toggle, volume, setVolume } = useSonics();
+  const { enabled, toggle, haptics, setHaptics, volume, setVolume, reducedMotion } = useSonics();
   const save = useSound("click");
+  // sound + the haptic that belongs to it, one stable trigger
+  const saved = useFeel("success");
+  const invalid = useFeel("error");
+  const coin = useFeel("pop", { haptic: "rigid" }); // or choose the pairing yourself
 
   return (
     <div style={wrap}>
       <h1 style={{ fontWeight: 640 }}>sonics · React</h1>
-      <p style={{ color: "#9a9aab" }}>
-        Every button below plays a synthesised sound. No audio files. Toggle sound off to see the
-        provider mute everything.
+      <p style={muted}>
+        Every button below plays a synthesised sound. No audio files. The provider keeps the two
+        settings — sound and haptics — and remembers what you choose.
       </p>
 
-      <label style={{ display: "flex", gap: 8, alignItems: "center", margin: "20px 0" }}>
+      <label style={row}>
         <input type="checkbox" checked={enabled} onChange={toggle} /> Sound {enabled ? "on" : "off"}
       </label>
+      <label style={row}>
+        <input type="checkbox" checked={haptics} onChange={(e) => setHaptics(e.target.checked)} />{" "}
+        Haptics {haptics ? "on" : "off"}
+      </label>
+      {reducedMotion && (
+        <p style={muted}>
+          Your system asks for reduced motion, so both start off until you turn them on.
+        </p>
+      )}
 
-      <label style={{ display: "block", margin: "20px 0", color: "#9a9aab" }}>
+      <label style={{ display: "block", margin: "20px 0", ...muted }}>
         Volume {volume.toFixed(2)}
         <input
           type="range"
@@ -48,10 +63,23 @@ function Demo() {
         />
       </label>
 
-      <h3>useSound hook</h3>
-      <button style={btn} onClick={() => save()}>
+      <h3>useSound — a stable trigger, straight onto the handler</h3>
+      <button style={btn} onClick={save}>
         Save (click)
       </button>
+
+      <h3 style={{ marginTop: 28 }}>useFeel — the sound and its haptic (try it on a phone)</h3>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+        <button style={btn} onClick={saved}>
+          saved
+        </button>
+        <button style={btn} onClick={invalid}>
+          invalid
+        </button>
+        <button style={btn} onClick={coin}>
+          coin
+        </button>
+      </div>
 
       <h3 style={{ marginTop: 28 }}>SonicsButton, one per preset</h3>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
@@ -72,7 +100,8 @@ function Demo() {
 
 export default function App() {
   return (
-    <SonicsProvider>
+    // "ambient": on an iPhone the sounds mix with the user's music and obey the silent switch
+    <SonicsProvider audioSession="ambient">
       <Demo />
     </SonicsProvider>
   );

@@ -54,6 +54,7 @@ export interface FeelOptions extends PlayOptions {
 }
 
 const clamp = (x: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, x));
+const now = (): number => (typeof performance !== "undefined" ? performance.now() : Date.now());
 const own = <T extends object>(o: T, k: PropertyKey): k is keyof T =>
   Object.prototype.hasOwnProperty.call(o, k);
 
@@ -301,6 +302,7 @@ function clearTicks(): void {
 // ---------------------------------------------------------------------------
 
 let _enabled = true;
+let _vibratingUntil = 0; // when the pattern handed to navigator.vibrate will have finished
 
 /** Turn haptics off (or back on) — the tactile counterpart of `setMuted`. */
 export function setHapticsEnabled(on: boolean): void {
@@ -353,7 +355,9 @@ function fire(input: HapticInput, opts: HapticOptions, quiet: boolean): boolean 
     const pulses = retime(pulsesOf(input), opts);
     if (!pulses.length) return false;
     if (via === "switch") return tick(pulses);
-    return navigator.vibrate(toVibrate(pulses));
+    const list = toVibrate(pulses);
+    _vibratingUntil = now() + list.reduce((sum, ms) => sum + ms, 0);
+    return navigator.vibrate(list);
   } catch (err) {
     if (!quiet) complain(err);
     return false;
@@ -380,12 +384,14 @@ export function haptic(input: HapticInput = "medium", opts: HapticOptions = {}):
 /** Stop a pattern that is still running. */
 export function cancelHaptic(): void {
   clearTicks();
+  // Only if one of ours is running: Chrome logs an intervention for any
+  // vibrate() call made before the user has touched the page.
+  const running = now() < _vibratingUntil;
+  _vibratingUntil = 0;
   try {
-    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
-      navigator.vibrate(0);
-    }
+    if (running) navigator.vibrate(0);
   } catch {
-    /* not allowed here — then nothing was running either */
+    /* gone, or not allowed — either way nothing is vibrating */
   }
 }
 

@@ -6,6 +6,7 @@
     "paths": {
       "sonics": ["../packages/sonics/src/index.ts"],
       "sonics/react": ["../packages/sonics/src/react/index.tsx"],
+      "sonics/haptics": ["../packages/sonics/src/haptics/index.ts"],
       "sonics/presets": ["../packages/sonics/src/presets/index.ts"]
     }
   },

@@ -1,12 +1,18 @@
-import sonics, { play, presets, armAutoUnlock, type Sound } from "sonics";
+import { play, presets, armAutoUnlock, setAudioSession, type Sound } from "sonics";
+import { feel } from "sonics/haptics";
 
+// Unlock audio on the first real gesture, so the first sound is not the one that pays for it.
 armAutoUnlock();
+// This page's only audio is UI sound: on an iPhone, mix with the user's music and obey the
+// silent switch. A no-op everywhere the Audio Session API does not exist.
+setAudioSession("ambient");
 
 const box = document.getElementById("presets")!;
 (Object.keys(presets) as Array<keyof typeof presets>).forEach((name) => {
   const b = document.createElement("button");
   b.textContent = name;
-  b.onclick = () => sonics(name);
+  // the sound and the haptic that belongs to it — on a desktop, just the sound
+  b.onclick = () => feel(name);
   box.appendChild(b);
 });
 
@@ -18,3 +24,6 @@ const doorbell: Sound = {
   ],
 };
 document.getElementById("custom")!.onclick = () => play(doorbell);
+
+// A wrong name never breaks the button: it warns once in the console and stays silent.
+document.getElementById("typo")!.onclick = () => play("sucess");

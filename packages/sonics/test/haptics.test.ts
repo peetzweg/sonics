@@ -228,8 +228,15 @@ describe("haptic() on a phone with navigator.vibrate", () => {
     haptics.setHapticsEnabled(false);
     expect(haptics.isHapticsEnabled()).toBe(false);
     expect(haptics.haptic("light")).toBe(false);
-    expect(calls).toEqual([0]); // turning haptics off also stops a running pattern
+    // nothing was running, so nothing is cancelled: no stray vibrate() before a gesture
+    expect(calls).toEqual([]);
     haptics.setHapticsEnabled(true);
+
+    haptics.haptic("buzz");
+    haptics.setHapticsEnabled(false); // turning haptics off stops a pattern that is running
+    expect(calls).toEqual([[1000], 0]);
+    haptics.setHapticsEnabled(true);
+    calls.length = 0;
 
     vi.stubGlobal("document", { hidden: true });
     expect(haptics.haptic("light")).toBe(false);
@@ -245,11 +252,19 @@ describe("haptic() on a phone with navigator.vibrate", () => {
     warn.mockRestore();
   });
 
-  it("cancelHaptic stops a running pattern", () => {
+  it("cancelHaptic stops a running pattern, and only a running one", () => {
     const calls = android();
+    haptics.cancelHaptic();
+    expect(calls).toEqual([]);
+
     haptics.haptic("buzz");
     haptics.cancelHaptic();
     expect(calls).toEqual([[1000], 0]);
+
+    haptics.haptic("light"); // 15 ms
+    vi.advanceTimersByTime(50); // long over
+    haptics.cancelHaptic();
+    expect(calls).toHaveLength(3);
   });
 });
 

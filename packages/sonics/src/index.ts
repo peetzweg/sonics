@@ -136,57 +136,133 @@ const NOISE_SECONDS = 0.5; // shared noise buffer — long enough for slow beds
 // ---------------------------------------------------------------------------
 
 type Ctor = typeof AudioContext;
-const AC: Ctor | null =
-  typeof window !== "undefined"
-    ? ((window.AudioContext ||
-        (window as unknown as { webkitAudioContext?: Ctor }).webkitAudioContext) ??
-      null)
-    : null;
+
+/** Looked up on demand, never at import: safe under SSR, and it finds a
+ *  context that only appears later (a polyfill, a test harness). */
+function ctor(): Ctor | null {
+  const g = globalThis as typeof globalThis & { webkitAudioContext?: Ctor };
+  return g.AudioContext || g.webkitAudioContext || null;
+}
+const win = (): Window | null => (typeof window !== "undefined" ? window : null);
+const doc = (): Document | null => (typeof document !== "undefined" ? document : null);
+const now = (): number => (typeof performance !== "undefined" ? performance.now() : Date.now());
+const noop = (): void => {};
 
 let _ctx: AudioContext | null = null;
 let _master: GainNode | null = null;
 let _noiseBuf: AudioBuffer | null = null;
 let _muted = false;
 let _volume = 1;
-let _armed = false;
+let _armed = false; // armAutoUnlock() was called
+let _listening = false; // the gesture listeners are attached right now
+let _everRan = false; // the context has been running at least once
+let _watching = false; // the page-lifecycle listeners are attached
 
 /** Is the Web Audio API available in this environment? */
 export function isSupported(): boolean {
-  return !!AC;
+  return !!ctor();
 }
 
 /** Get (or lazily create) the shared AudioContext + master gain node. */
 export function context(): AudioContext {
+  const AC = ctor();
   if (!AC) throw new Error("sonics: Web Audio API not available");
+  if (_ctx && _ctx.state === "closed") _ctx = null; // a closed context never comes back
   if (!_ctx) {
-    _ctx = new AC();
-    _master = _ctx.createGain();
+    const ctx = (_ctx = new AC());
+    _master = ctx.createGain();
     _master.gain.value = _volume;
-    _master.connect(_ctx.destination);
-    _noiseBuf = whiteNoise(_ctx, NOISE_SECONDS);
+    _master.connect(ctx.destination);
+    _noiseBuf = whiteNoise(ctx, NOISE_SECONDS);
+    ctx.addEventListener("statechange", settle);
+    watchPage();
   }
   return _ctx;
 }
 
 /**
- * Browsers suspend audio until a user gesture. Call this from a click/keydown,
- * or call `armAutoUnlock()` once and forget about it. Safe to call often.
+ * Start (or restart) audio. Browsers keep a context "suspended" until a user
+ * gesture, and iOS parks it in "interrupted" after a phone call, Siri, or a
+ * trip to another app — this resumes from any of those.
+ *
+ * Call it from a click/keydown, or call `armAutoUnlock()` once and forget
+ * about it. Safe to call often, and safe where there is no Web Audio at all.
+ * The promise never rejects; outside a gesture it may simply not settle until
+ * the browser lets audio start.
  */
 export function unlock(): Promise<void> {
-  const ctx = context();
-  return ctx.state === "suspended" ? ctx.resume() : Promise.resolve();
+  if (!ctor()) return Promise.resolve();
+  try {
+    const ctx = context();
+    if (ctx.state === "running") return Promise.resolve();
+    return Promise.resolve(ctx.resume()).then(settle, noop);
+  } catch {
+    return Promise.resolve();
+  }
 }
 
-/** Resume audio automatically on the first pointer/key/touch gesture. */
+/** Runs whenever the context may have changed state. */
+function settle(): void {
+  const ctx = _ctx;
+  if (!ctx) return;
+  if (ctx.state === "running") {
+    _everRan = true;
+    listen(false);
+    flush(ctx);
+  } else if (_armed && ctx.state !== "closed") {
+    listen(true); // suspended or interrupted again: wait for the next gesture
+  }
+}
+
+// The events that can start audio. HTML's "activation triggering input
+// events" are keydown, mousedown, pointerup (touch/pen) and touchend —
+// *not* touchstart or a touch pointerdown, so listening for those on a phone
+// unlocks nothing. `click` is not on HTML's list but always follows one that
+// is, and WebKit treats it as a gesture in its own right.
+const GESTURES = ["keydown", "mousedown", "pointerup", "touchend", "click"] as const;
+// capture: an app handler calling stopPropagation() must not keep audio locked
+const CAPTURE = { capture: true, passive: true } as const;
+const onGesture = (e: Event): void => {
+  if ((e as KeyboardEvent).key !== "Escape") void unlock(); // Esc is not an activation
+};
+
+function listen(on: boolean): void {
+  const w = win();
+  if (!w || on === _listening) return;
+  _listening = on;
+  for (const type of GESTURES) {
+    if (on) w.addEventListener(type, onGesture, CAPTURE);
+    else w.removeEventListener(type, onGesture, CAPTURE);
+  }
+}
+
+/**
+ * Unlock audio on the user's first real gesture, so the first sound you play
+ * is not the one that pays for starting the context.
+ *
+ * The listeners stay until the context is actually running — a first event
+ * the browser does not count (a scroll, the Escape key) costs nothing — and
+ * they come back if the context is later suspended or interrupted.
+ */
 export function armAutoUnlock(): void {
-  if (_armed || typeof window === "undefined") return;
+  if (_armed || !win()) return;
   _armed = true;
-  const events: Array<keyof WindowEventMap> = ["pointerdown", "keydown", "touchstart"];
-  const go = () => {
-    void unlock();
-    events.forEach((e) => window.removeEventListener(e, go));
+  if (!_ctx || _ctx.state !== "running") listen(true);
+}
+
+/** Coming back from another app, a lock screen or the back/forward cache,
+ *  iOS can leave the context "interrupted" or "suspended". Once audio has
+ *  been unlocked, resuming it needs no fresh gesture — so try. */
+function watchPage(): void {
+  const w = win();
+  const d = doc();
+  if (_watching || !w || !d) return;
+  _watching = true;
+  const wake = (): void => {
+    if (_everRan && !d.hidden) void unlock();
   };
-  events.forEach((e) => window.addEventListener(e, go, { once: true, passive: true }));
+  d.addEventListener("visibilitychange", wake);
+  w.addEventListener("pageshow", wake);
 }
 
 export function setMuted(m: boolean): void {
@@ -347,17 +423,49 @@ function specDuration(spec: Sound): number {
 // Public play API
 // ---------------------------------------------------------------------------
 
+// A sound asked for while the context is not running waits for it — but not
+// for long. Feedback that arrives a quarter of a second late is no longer
+// feedback, and a queue of stale clicks must never burst out at once.
+const STALE_MS = 250;
+const MAX_PENDING = 8;
+const LEAD = 0.005; // seconds of scheduling headroom, so an attack is never cut
+
+interface Pending {
+  spec: Sound;
+  opts: PlayOptions;
+  asked: number;
+}
+let _pending: Pending[] = [];
+
+function flush(ctx: AudioContext): void {
+  const due = _pending;
+  _pending = [];
+  if (doc()?.hidden) return;
+  const t = now();
+  for (const p of due) if (t - p.asked <= STALE_MS) schedule(ctx, p.spec, p.opts);
+}
+
 /** Play a sound now. `sound` is a spec, a preset name, or an encoded string. */
 export function play(sound: SoundInput, opts: PlayOptions = {}): void {
-  if (!AC || _muted) return;
-  if (typeof document !== "undefined" && document.hidden) return; // don't play in background tabs
+  if (_muted || !ctor()) return;
+  if (doc()?.hidden) return; // don't play in background tabs
 
   const spec = resolve(sound);
   if (!spec.ticks?.length) return;
 
   const ctx = context();
-  if (ctx.state === "suspended") void ctx.resume();
+  if (ctx.state === "running") {
+    schedule(ctx, spec, opts);
+    return;
+  }
+  // Suspended, or interrupted (iOS). Scheduling against a stopped clock means
+  // the sound lands whenever the clock happens to restart, so ask for a
+  // resume and schedule against the running clock once it is there.
+  if (_pending.push({ spec, opts, asked: now() }) > MAX_PENDING) _pending.shift();
+  void unlock();
+}
 
+function schedule(ctx: AudioContext, spec: Sound, opts: PlayOptions): void {
   const { volume = 1, rate = 1, humanize = 0, when = 0 } = opts;
 
   const bus = ctx.createGain();
@@ -365,7 +473,7 @@ export function play(sound: SoundInput, opts: PlayOptions = {}): void {
   bus.connect(_master!);
   const air = spec.shimmer ? attachShimmer(ctx, bus, _master!, spec.shimmer) : [];
 
-  const start = ctx.currentTime + Math.max(0, when) + 0.005;
+  const start = ctx.currentTime + Math.max(0, when) + LEAD;
   const jitter = (amt: number) => 1 + (Math.random() * 2 - 1) * amt;
 
   for (const raw of spec.ticks) {
@@ -410,12 +518,10 @@ export async function render(sound: SoundInput, opts: RenderOptions = {}): Promi
   const { sampleRate = 44100, tail = 0.02 } = opts;
   const spec = resolve(sound);
   const dur = specDuration(spec) + tail;
-  const OAC =
-    typeof window !== "undefined"
-      ? window.OfflineAudioContext ||
-        (window as unknown as { webkitOfflineAudioContext?: typeof OfflineAudioContext })
-          .webkitOfflineAudioContext
-      : null;
+  const g = globalThis as typeof globalThis & {
+    webkitOfflineAudioContext?: typeof OfflineAudioContext;
+  };
+  const OAC = g.OfflineAudioContext || g.webkitOfflineAudioContext;
   if (!OAC) throw new Error("sonics: OfflineAudioContext not available");
   const off = new OAC(1, Math.ceil(sampleRate * dur), sampleRate);
   const nb = whiteNoise(off, NOISE_SECONDS);

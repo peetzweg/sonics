@@ -8,5 +8,5 @@
       "sonics": ["./src/index.ts"]
     }
   },
-  "include": ["src"]
+  "include": ["src", "test"]
 }

@@ -45,7 +45,7 @@ describe("the cuelume kit", () => {
 
   it("every tick is well-formed", () => {
     for (const name of NAMES) {
-      const spec = cuelume[name];
+      const spec: Sound = cuelume[name];
       expect(spec.ticks.length).toBeGreaterThan(0);
       for (const t of spec.ticks) {
         expect(t.freq!).toBeGreaterThan(0);
@@ -61,7 +61,7 @@ describe("the cuelume kit", () => {
 
   it("keeps every shimmer's feedback under unity so it cannot run away", () => {
     for (const name of NAMES) {
-      const sh = cuelume[name].shimmer;
+      const sh = (cuelume[name] as Sound).shimmer;
       if (!sh) continue;
       expect(sh.feedback).toBeGreaterThan(0);
       expect(sh.feedback).toBeLessThan(1);

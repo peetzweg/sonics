@@ -91,7 +91,8 @@ export interface Sound {
 export interface PlayOptions {
   /** Per-play volume multiplier. Default 1. */
   volume?: number;
-  /** Pitch/speed: scales every freq and 1/time. Default 1. */
+  /** Playback rate, like a tape: every frequency × rate, every time ÷ rate.
+   *  2 is an octave up and half as long. Must be positive. Default 1. */
   rate?: number;
   /** 0..1 — random pitch/gain jitter so repeats aren't identical. Default 0. */
   humanize?: number;
@@ -101,6 +102,8 @@ export interface PlayOptions {
 
 export interface RenderOptions {
   sampleRate?: number;
+  /** Playback rate, as in `PlayOptions.rate`. Default 1. */
+  rate?: number;
   /** Extra silence appended after the sound, in seconds. Default 0.02. */
   tail?: number;
 }
@@ -130,6 +133,7 @@ export const DEFAULT_TICK: Required<Omit<Tick, "glideTo" | "glideTime">> = {
 
 const FLOOR = 0.0001; // exponential ramps can't reach 0
 const NOISE_SECONDS = 0.5; // shared noise buffer — long enough for slow beds
+const BRIGHT_SECONDS = 0.004; // how long the high attack transient lasts
 
 // ---------------------------------------------------------------------------
 // Engine — one shared, lazily-created AudioContext
@@ -344,14 +348,19 @@ function scheduleTick(
   dest: AudioNode,
   start: number,
   raw: Tick,
-  noiseBuf: AudioBuffer
+  noiseBuf: AudioBuffer,
+  rate = 1
 ): void {
   const t = { ...DEFAULT_TICK, ...raw };
-  const t0 = start + t.at;
+  // `rate` is tape speed: every frequency × rate, every time × k.
+  const k = 1 / rate;
+  const freq = t.freq * rate;
+  const decay = t.decay * k;
+  const t0 = start + t.at * k;
   // Envelopes: rise over `attack`, then decay to silence. `decay` is measured
   // from the tick's start, so a long attack eats into it rather than
   // stretching the tick — the tick's length is what you asked for.
-  const atk = Math.max(FLOOR, t.attack);
+  const atk = Math.max(FLOOR, t.attack * k);
   const rise = (g: GainNode, to: number, at: number, over: number) => {
     if (t.curve === "exp") {
       g.gain.setValueAtTime(FLOOR, at);
@@ -361,8 +370,8 @@ function scheduleTick(
       g.gain.linearRampToValueAtTime(to, at + over);
     }
   };
-  const bodyEnd = t0 + Math.max(atk + FLOOR, t.decay);
-  const tailEnd = t0 + Math.max(atk + FLOOR, t.decay * t.ring);
+  const bodyEnd = t0 + Math.max(atk + FLOOR, decay);
+  const tailEnd = t0 + Math.max(atk + FLOOR, decay * t.ring);
 
   // 1. impulse → resonant body: noise burst through a band-pass filter.
   if (t.noise > 0) {
@@ -371,7 +380,7 @@ function scheduleTick(
     src.loop = true; // slow beds outrun a single pass of the buffer
     const bp = ctx.createBiquadFilter();
     bp.type = t.filter;
-    bp.frequency.value = t.freq;
+    bp.frequency.value = freq;
     bp.Q.value = t.q;
     const g = ctx.createGain();
     rise(g, t.gain * t.noise, t0, atk);
@@ -386,10 +395,10 @@ function scheduleTick(
   if (t.tail > 0) {
     const osc = ctx.createOscillator();
     osc.type = t.wave;
-    osc.frequency.setValueAtTime(t.freq, t0);
+    osc.frequency.setValueAtTime(freq, t0);
     if (t.glideTo !== undefined && t.glideTo > 0) {
-      const glide = Math.max(FLOOR, t.glideTime ?? t.decay);
-      osc.frequency.exponentialRampToValueAtTime(t.glideTo, t0 + glide);
+      const glide = Math.max(FLOOR, (t.glideTime ?? t.decay) * k);
+      osc.frequency.exponentialRampToValueAtTime(t.glideTo * rate, t0 + glide);
     }
     const g = ctx.createGain();
     rise(g, t.gain * t.tail, t0, atk);
@@ -403,13 +412,14 @@ function scheduleTick(
   if (t.bright > 0) {
     const osc = ctx.createOscillator();
     osc.type = t.wave;
-    osc.frequency.value = t.freq * t.partial;
+    osc.frequency.value = freq * t.partial;
     const g = ctx.createGain();
+    const end = t0 + atk * 0.75 + BRIGHT_SECONDS * k;
     rise(g, t.gain * 0.3 * t.bright, t0, atk * 0.75);
-    g.gain.exponentialRampToValueAtTime(FLOOR, t0 + atk * 0.75 + 0.004);
+    g.gain.exponentialRampToValueAtTime(FLOOR, end);
     osc.connect(g).connect(dest);
     osc.start(t0);
-    osc.stop(t0 + atk * 0.75 + 0.024);
+    osc.stop(end + 0.02);
   }
 }
 
@@ -421,14 +431,15 @@ function attachShimmer(
   ctx: BaseAudioContext,
   src: AudioNode,
   dest: AudioNode,
-  s: Shimmer
+  s: Shimmer,
+  rate = 1
 ): AudioNode[] {
   const delay = ctx.createDelay(1);
-  delay.delayTime.value = Math.min(1, Math.max(0, s.delay));
+  delay.delayTime.value = shimmerDelay(s, rate);
 
   const damp = ctx.createBiquadFilter();
   damp.type = "lowpass";
-  damp.frequency.value = s.lowpass;
+  damp.frequency.value = s.lowpass * rate;
 
   const fb = ctx.createGain();
   fb.gain.value = Math.min(0.95, Math.max(0, s.feedback)); // < 1 or it runs away
@@ -444,22 +455,39 @@ function attachShimmer(
   return [delay, damp, fb, wet];
 }
 
-/** How long a shimmer keeps ringing before it drops below audibility. */
-function shimmerDuration(s?: Shimmer): number {
-  if (!s || s.feedback <= 0 || s.wet <= 0) return 0;
-  const fb = Math.min(0.95, s.feedback);
-  return s.delay * (1 + Math.ceil(Math.log(FLOOR) / Math.log(fb)));
+/** The delay a shimmer actually runs at: the DelayNode holds at most 1 s. */
+function shimmerDelay(s: Shimmer, rate: number): number {
+  return Math.min(1, Math.max(0, s.delay / rate));
 }
 
-/** Total scheduled duration of a spec, in seconds (for offline rendering). */
-function specDuration(spec: Sound): number {
+/** How long a shimmer keeps ringing before it drops below audibility. */
+function shimmerDuration(s: Shimmer | undefined, rate: number): number {
+  if (!s || s.feedback <= 0 || s.wet <= 0) return 0;
+  const fb = Math.min(0.95, s.feedback);
+  return shimmerDelay(s, rate) * (1 + Math.ceil(Math.log(FLOOR) / Math.log(fb)));
+}
+
+/**
+ * How long a spec sounds at a given rate, in seconds — exactly what
+ * `scheduleTick` and `attachShimmer` schedule, so the offline render is long
+ * enough and a live voice is not released while it still rings.
+ */
+function specDuration(spec: Sound, rate = 1): number {
+  const k = 1 / rate;
   let end = 0;
   for (const raw of spec.ticks ?? []) {
     const t = { ...DEFAULT_TICK, ...raw };
-    const ring = t.tail > 0 ? t.ring : 1;
-    end = Math.max(end, t.at + Math.max(t.attack, t.decay * ring) + 0.03);
+    // the noise body lasts `decay`, the tail `decay * ring`; either may be off
+    const body = t.noise > 0 ? t.decay : 0;
+    const tail = t.tail > 0 ? t.decay * t.ring : 0;
+    end = Math.max(end, (t.at + Math.max(t.attack, body, tail)) * k + 0.03);
   }
-  return (end || 0.05) + shimmerDuration(spec.shimmer);
+  return (end || 0.05) + shimmerDuration(spec.shimmer, rate);
+}
+
+/** A usable rate: positive and finite, or 1. */
+function tapeSpeed(rate: number | undefined): number {
+  return rate !== undefined && rate > 0 && Number.isFinite(rate) ? rate : 1;
 }
 
 // ---------------------------------------------------------------------------
@@ -509,31 +537,32 @@ export function play(sound: SoundInput, opts: PlayOptions = {}): void {
 }
 
 function schedule(ctx: AudioContext, spec: Sound, opts: PlayOptions): void {
-  const { volume = 1, rate = 1, humanize = 0, when = 0 } = opts;
+  const { volume = 1, humanize = 0 } = opts;
+  const rate = tapeSpeed(opts.rate);
+  const wait = Math.max(0, opts.when || 0) + LEAD;
 
   const bus = ctx.createGain();
   bus.gain.value = (spec.volume ?? 0.9) * volume;
   bus.connect(_master!);
-  const air = spec.shimmer ? attachShimmer(ctx, bus, _master!, spec.shimmer) : [];
+  const air = spec.shimmer ? attachShimmer(ctx, bus, _master!, spec.shimmer, rate) : [];
 
-  const start = ctx.currentTime + Math.max(0, when) + LEAD;
+  const start = ctx.currentTime + wait;
   const jitter = (amt: number) => 1 + (Math.random() * 2 - 1) * amt;
 
   for (const raw of spec.ticks) {
-    const tick: Tick = { ...raw };
-    if (rate !== 1) {
-      tick.freq = (tick.freq ?? DEFAULT_TICK.freq) * rate;
-      tick.at = (tick.at ?? 0) / rate;
-      tick.decay = (tick.decay ?? DEFAULT_TICK.decay) / rate;
-    }
+    let tick = raw;
     if (humanize > 0) {
-      tick.freq = (tick.freq ?? DEFAULT_TICK.freq) * jitter(0.03 * humanize);
-      tick.gain = (tick.gain ?? DEFAULT_TICK.gain) * jitter(0.12 * humanize);
+      tick = {
+        ...raw,
+        freq: (raw.freq ?? DEFAULT_TICK.freq) * jitter(0.03 * humanize),
+        gain: (raw.gain ?? DEFAULT_TICK.gain) * jitter(0.12 * humanize),
+      };
     }
-    scheduleTick(ctx, bus, start, tick, _noiseBuf!);
+    scheduleTick(ctx, bus, start, tick, _noiseBuf!, rate);
   }
 
-  const dur = specDuration(spec) / rate;
+  // Release the voice once it has rung out: the wait before it starts, plus
+  // what was actually scheduled at this rate, plus a little slack.
   setTimeout(
     () => {
       try {
@@ -543,8 +572,17 @@ function schedule(ctx: AudioContext, spec: Sound, opts: PlayOptions): void {
         /* already gone */
       }
     },
-    (dur + 0.1) * 1000
+    (wait + specDuration(spec, rate) + 0.1) * 1000
   );
+}
+
+/**
+ * How long a sound lasts, in seconds, from its start until it has rung out
+ * (shimmer included) — for lining an animation up with it.
+ * Throws on a name or string that is not a sound, like `resolve()`.
+ */
+export function duration(sound: SoundInput, opts: Pick<PlayOptions, "rate"> = {}): number {
+  return specDuration(resolve(sound), tapeSpeed(opts.rate));
 }
 
 /** Returns a bound trigger function for a sound. */
@@ -559,8 +597,9 @@ export function sound(soundOrName: SoundInput, opts?: PlayOptions): () => void {
 /** Render a spec to a mono AudioBuffer without playing it. */
 export async function render(sound: SoundInput, opts: RenderOptions = {}): Promise<AudioBuffer> {
   const { sampleRate = 44100, tail = 0.02 } = opts;
+  const rate = tapeSpeed(opts.rate);
   const spec = resolve(sound);
-  const dur = specDuration(spec) + tail;
+  const dur = specDuration(spec, rate) + tail;
   const g = globalThis as typeof globalThis & {
     webkitOfflineAudioContext?: typeof OfflineAudioContext;
   };
@@ -571,8 +610,8 @@ export async function render(sound: SoundInput, opts: RenderOptions = {}): Promi
   const bus = off.createGain();
   bus.gain.value = spec.volume ?? 0.9;
   bus.connect(off.destination);
-  if (spec.shimmer) attachShimmer(off, bus, off.destination, spec.shimmer);
-  for (const raw of spec.ticks) scheduleTick(off, bus, 0.001, raw, nb);
+  if (spec.shimmer) attachShimmer(off, bus, off.destination, spec.shimmer, rate);
+  for (const raw of spec.ticks) scheduleTick(off, bus, 0.001, raw, nb, rate);
   return off.startRendering();
 }
 
@@ -743,6 +782,7 @@ export interface Sonics {
   (sound: SoundInput, opts?: PlayOptions): void;
   play: typeof play;
   sound: typeof sound;
+  duration: typeof duration;
   presets: typeof presets;
   register: typeof register;
   registered: typeof registered;
@@ -753,6 +793,7 @@ export interface Sonics {
   context: typeof context;
   unlock: typeof unlock;
   armAutoUnlock: typeof armAutoUnlock;
+  setAudioSession: typeof setAudioSession;
   isSupported: typeof isSupported;
   setMuted: typeof setMuted;
   isMuted: typeof isMuted;
@@ -768,6 +809,7 @@ const sonics: Sonics = /* @__PURE__ */ Object.assign(
   {
     play,
     sound,
+    duration,
     presets,
     register,
     registered,
@@ -778,6 +820,7 @@ const sonics: Sonics = /* @__PURE__ */ Object.assign(
     context,
     unlock,
     armAutoUnlock,
+    setAudioSession,
     isSupported,
     setMuted,
     isMuted,

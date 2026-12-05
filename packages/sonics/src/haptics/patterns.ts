@@ -7,6 +7,7 @@
  *   https://github.com/lochie/web-haptics
  *   packages/web-haptics/src/lib/web-haptics/patterns.ts
  *   MIT License · Copyright (c) 2025 Lochie Axon
+ *   https://github.com/lochie/web-haptics/blob/main/LICENSE
  *
  * so that `haptic("success")` here feels like `trigger("success")` there, and
  * so the `tactile` sound kit in `sonics/presets` — which takes its tick onsets

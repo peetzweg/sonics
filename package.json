@@ -12,6 +12,8 @@
     "example:react": "pnpm --filter=react-example dev",
     "example:vanilla": "pnpm --filter=vanilla-example dev",
     "typecheck": "pnpm -r typecheck",
+    "test": "pnpm --filter=sonics test",
+    "size": "pnpm --filter=sonics size",
     "format": "prettier --write \"**/*.{ts,tsx,js,json,css,html,md}\"",
     "changeset": "changeset",
     "version": "changeset version",

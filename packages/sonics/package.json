@@ -80,6 +80,8 @@
     "audio-synthesis",
     "browser-audio",
     "haptics",
+    "haptic-feedback",
+    "vibration",
     "react",
     "zero-dependency"
   ],
